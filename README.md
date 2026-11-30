@@ -2,11 +2,11 @@
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/claude-code?referralCode=sLjDXb&utm_medium=integration&utm_source=button&utm_campaign=claude-code)
 
-This template gives you an always-on Ubuntu 24.04 workstation with [Claude Code](https://docs.anthropic.com/en/docs/claude-code) pre-installed. Open your Railway domain for a terminal in the browser, or SSH in through Railway's TCP proxy. Your home directory lives on a volume, so repos, Claude login, GitHub auth and dotfiles survive every redeploy.
+This template gives you an always-on Ubuntu 24.04 workstation with [Claude Code](https://docs.anthropic.com/en/docs/claude-code) pre-installed. Open your Railway domain for a terminal in the browser, or from your own terminal with `railway ssh`. Your home directory lives on a volume, so repos, Claude login, GitHub auth and dotfiles survive every redeploy.
 
 ## About Hosting a Claude Code Dev Box
 
-One service, one volume. The image ships `claude`, `git`, `gh`, Node 22, Python 3 + `uv`, `tmux`, `ripgrep`, `jq`, `vim`, build tools and an OpenSSH server. A `ttyd` web terminal (basic-auth gated) and `sshd` (password or key) both drop you into the same `tmux` session, so you can start a long Claude Code run from your laptop and pick it up from your phone. SSH host keys are stored on the volume, so your client never sees a "host key changed" warning after a redeploy.
+One service, one volume. The image ships `claude`, `git`, `gh`, Node 22, Python 3 + `uv`, `tmux`, `ripgrep`, `jq`, `vim`, build tools. A `ttyd` web terminal (basic-auth gated) drops you into a `tmux` session named `main`, so you can start a long Claude Code run from your laptop and pick it up from your phone.
 
 ## Common Use Cases
 
@@ -29,7 +29,7 @@ One service, one volume. The image ships `claude`, `git`, `gh`, Node 22, Python 
 
 **First use:** open your Railway domain, log in with `WEB_USER` and the generated `WEB_PASSWORD` (service Variables tab). Run `claude` and complete `/login` by pasting the URL into a browser, or set `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token` on your own machine) or `ANTHROPIC_API_KEY` as a variable so it is signed in from the start.
 
-**SSH:** Railway creates a TCP proxy for port 22 on deploy. Copy the host and port from Settings → Networking and run `ssh root@<host> -p <port>` with `ROOT_PASSWORD`, or add your public key to `AUTHORIZED_KEYS` and clear `ROOT_PASSWORD` for key-only login.
+**From your own terminal:** install the [Railway CLI](https://docs.railway.com/guides/cli), run `railway link` in any folder and pick this project, then `railway ssh`. Run `tmux attach -t main` there to join the browser's session. The box runs no SSH server of its own: Railway's rules don't allow one, and `railway ssh` needs no open port or password.
 
 **Handy commands inside the box:**
 
