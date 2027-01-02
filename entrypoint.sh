@@ -4,28 +4,42 @@ set -e
 # /root is a Railway volume: empty on first boot, root-owned. Seed dotfiles once
 # (flag file, not per-file checks: local docker pre-copies the image's /root into a
 # fresh volume, which would otherwise shadow our skel).
+# Writes to the volume below may fail on a full one: log it and go on. Exiting would
+# crash-loop the redeploy, and a stopped box can't be opened to free the space.
+log() { echo "== $*"; }
 if [ ! -f /root/.claude-box-seeded ]; then
-  cp -af /opt/skel/. /root/ && touch /root/.claude-box-seeded
+  { cp -af /opt/skel/. /root/ && touch /root/.claude-box-seeded; } || log "warning: can't write /root (is the volume full?)"
 fi
 # Volumes seeded before .profile was in skel: login shells (SSH, tmux) never read ~/.bashrc.
-[ -f /root/.profile ] || cp /opt/skel/.profile /root/
-mkdir -p /root/.ssh /root/src && chmod 700 /root/.ssh
+[ -s /root/.profile ] || cp /opt/skel/.profile /root/ || log "warning: can't write /root (is the volume full?)"
+{ mkdir -p /root/.ssh /root/src && chmod 700 /root/.ssh; } || log "warning: can't write /root (is the volume full?)"
 
 # No SSH server unless the service sets ROOT_PASSWORD or AUTHORIZED_KEYS. Railway's rules
 # don't allow SSH daemons, so new deploys use the web terminal and `railway ssh`; deploys
 # made before 2026-11-30 carry ROOT_PASSWORD and keep the SSH they had.
 if [ -n "${ROOT_PASSWORD:-}${AUTHORIZED_KEYS:-}" ]; then
 # Persist SSH host keys on the volume so clients don't see "host key changed" after redeploys.
-mkdir -p /root/.ssh-host
+mkdir -p /root/.ssh-host || true
 for t in rsa ed25519; do
-  [ -f "/root/.ssh-host/ssh_host_${t}_key" ] || ssh-keygen -q -t "$t" -N '' -f "/root/.ssh-host/ssh_host_${t}_key"
-  cp -f "/root/.ssh-host/ssh_host_${t}_key" "/root/.ssh-host/ssh_host_${t}_key.pub" /etc/ssh/
+  k=/root/.ssh-host/ssh_host_${t}_key
+  if [ -s "$k" ] || ssh-keygen -q -t "$t" -N '' -f "$k" </dev/null; then
+    cp -f "$k" "$k.pub" /etc/ssh/ || log "warning: could not copy the $t SSH host key"
+  else
+    log "warning: can't keep the $t SSH host key on the volume, using one for this boot"
+    rm -f "$k" "$k.pub" "/etc/ssh/ssh_host_${t}_key" "/etc/ssh/ssh_host_${t}_key.pub"
+    ssh-keygen -q -t "$t" -N '' -f "/etc/ssh/ssh_host_${t}_key" </dev/null
+  fi
   chmod 600 "/etc/ssh/ssh_host_${t}_key"
 done
 
 # Root login: password from ROOT_PASSWORD, optional keys from AUTHORIZED_KEYS.
-[ -n "${ROOT_PASSWORD:-}" ] && echo "root:${ROOT_PASSWORD}" | chpasswd
-[ -n "${AUTHORIZED_KEYS:-}" ] && printf '%s\n' "$AUTHORIZED_KEYS" > /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys
+if [ -n "${ROOT_PASSWORD:-}" ]; then
+  printf 'root:%s\n' "$ROOT_PASSWORD" | chpasswd || log "warning: ROOT_PASSWORD could not be set (one line, no newlines)"
+fi
+if [ -n "${AUTHORIZED_KEYS:-}" ]; then
+  { printf '%s\n' "$AUTHORIZED_KEYS" > /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys; } \
+    || log "warning: can't write /root/.ssh/authorized_keys (is the volume full?)"
+fi
 cat > /etc/ssh/sshd_config.d/railway.conf <<CFG
 Port 22
 ListenAddress 0.0.0.0
@@ -34,7 +48,7 @@ PermitRootLogin yes
 PasswordAuthentication $([ -n "${ROOT_PASSWORD:-}" ] && echo yes || echo no)
 ClientAliveInterval 60
 CFG
-/usr/sbin/sshd
+/usr/sbin/sshd || log "warning: sshd did not start; the web terminal still works"
 else
 echo "== SSH server off (no ROOT_PASSWORD or AUTHORIZED_KEYS): use the web terminal or \`railway ssh\`"
 fi
